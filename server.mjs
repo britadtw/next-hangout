@@ -1,15 +1,18 @@
 import {createServer} from 'node:http';
 import {randomBytes,createHash} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
+import {dirname} from 'node:path';
 import {networkInterfaces} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {create,change,view,phase,requireThat} from './gathering.mjs';
 
 const root = new URL('./',import.meta.url);
-if(!process.env.MEET_DB) mkdirSync(new URL('data/',root),{recursive:true});
-const db = new DatabaseSync(process.env.MEET_DB || fileURLToPath(new URL('data/gatherings.db',root)));
+const dbPath = process.env.MEET_DB || fileURLToPath(new URL('data/gatherings.db',root));
+if(dbPath !== ':memory:') mkdirSync(dirname(dbPath),{recursive:true});
+const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS gatherings (id TEXT PRIMARY KEY, creation TEXT UNIQUE, content TEXT NOT NULL)');
+const ping = db.prepare('SELECT 1 AS ok');
 const insert = db.prepare('INSERT INTO gatherings VALUES (?,?,?)');
 const lookup = db.prepare('SELECT content FROM gatherings WHERE id=?');
 const byCreation = db.prepare('SELECT id FROM gatherings WHERE creation=?');
@@ -93,6 +96,10 @@ const server=createServer(async(req,res)=>{
   };
   try {
     const path=new URL(req.url,'http://localhost').pathname;
+    if(path==='/api/health' && req.method==='GET'){
+      ping.get();
+      return send(200,'application/json',JSON.stringify({ok:true}));
+    }
     const inviteMatch=/^\/g\/([a-f0-9]{16})$/.exec(path);
     if(req.method==='GET' && (inviteMatch || path==='/')){
       const proto=(req.headers['x-forwarded-proto']||'http').split(',')[0].trim();

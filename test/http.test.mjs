@@ -25,6 +25,9 @@ test('invite, concurrent replies, late join, retry and database recovery over HT
   }
   try{
     await boot();
+    const health=await fetch(base+'/api/health');
+    assert.equal(health.status,200);
+    assert.deepEqual(await health.json(),{ok:true});
     const host=key(),a=key(),b=key(),future=new Date().getUTCFullYear()+1;
     const form={title:'火鍋',place:'公館',name:'Brad',quorum:2,slots:[future+'-05-01T18:00',future+'-05-02T18:00']};
     const created=await req('',host,form);const id=created.body.id;

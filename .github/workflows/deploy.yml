@@ -1,0 +1,56 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test
+    runs-on: ubuntu-latest      # 不要改成 self-hosted：PR 的程式碼不能在家用主機上跑
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Node syntax check
+        run: |
+          node --check server.mjs
+          node --check gathering.mjs
+          node --check public/app.mjs
+
+      - name: Test
+        run: npm test
+
+  deploy:
+    name: Deploy to home server
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    concurrency:
+      group: deploy-next-hangout
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+
+      # 在主機上 build、替換容器、等 healthy，失敗自動退回上一版
+      # https://github.com/britadtw/deploy-workflows
+      - uses: britadtw/deploy-workflows/docker-deploy@v1
+        with:
+          name: next-hangout
+          # 3510=game-life, 3511=useful-tool, 3512=brad-flight, 3513=purrfect-memoir, 3514=christmas-exchange
+          host_port: '3515'
+          app_port: '3226'
+          # nginx 透過 main_network 連 next-hangout:3226
+          network: main_network
+          volumes: |
+            next-hangout-data:/app/data
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
