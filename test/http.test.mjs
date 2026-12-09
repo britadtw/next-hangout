@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 
 test('invite, concurrent replies, late join, retry and database recovery over HTTP',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'hangout-test-'));
@@ -74,5 +75,138 @@ test('invite, concurrent replies, late join, retry and database recovery over HT
     await stop();await boot();
     const after=(await req('/'+id,host)).body;
     assert.equal(after.winner,before.winner);assert.equal(after.attending.length,3);
+
+    // Admin routes are disabled (404) when ADMIN_TOKEN is not configured
+    assert.equal((await fetch(base+'/admin')).status,404);
+    assert.equal((await fetch(base+'/api/admin/overview')).status,404);
+  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('legacy DB migration, PUBLIC_ORIGIN theme OG image, recent lookup, and admin dashboard APIs',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'hangout-admin-test-'));
+  const dbFile=join(dir,'legacy.db');
+  // Seed a legacy 3-column database without created_at / updated_at
+  {
+    const legacyDb=new DatabaseSync(dbFile);
+    legacyDb.exec('CREATE TABLE gatherings (id TEXT PRIMARY KEY, creation TEXT UNIQUE, content TEXT NOT NULL)');
+    const past=Date.parse('2024-05-01T19:00:00+08:00');
+    legacyDb.prepare('INSERT INTO gatherings VALUES (?,?,?)').run(
+      '0011223344556677',
+      'legacy-owner-hash',
+      JSON.stringify({
+        title:'舊版過期聚餐',place:'信義區',quorum:3,times:[past,past+86400000],
+        deadline:past,owner:'legacy-owner-hash',status:'open',winner:null,
+        members:[{key:'legacy-owner-hash',name:'老主揪',picks:[0,1],attending:false}]
+      })
+    );
+    legacyDb.close();
+  }
+
+  let proc,base;
+  async function boot(){
+    const env={...process.env,MEET_DB:dbFile,PORT:'0',HOST:'127.0.0.1',PUBLIC_ORIGIN:'https://hangout.example.tw/',ADMIN_TOKEN:'super-secret-token'};
+    proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env,stdio:['ignore','pipe','inherit']});
+    const lines=createInterface({input:proc.stdout});
+    const [line]=await Promise.race([once(lines,'line'),once(proc,'exit').then(()=>{throw Error('server exited');})]);
+    base=line.split(' ')[1].replace('localhost','127.0.0.1');
+  }
+  async function stop(){if(proc?.exitCode===null && !proc.signalCode){const stopped=once(proc,'exit');proc.kill();await stopped;}}
+  const key=()=>randomBytes(16).toString('hex');
+  async function req(path,token,data){
+    const res=await fetch(base+'/api/g'+path,{method:data?'POST':'GET',headers:{Authorization:'Bearer '+token},body:data?JSON.stringify(data):undefined});
+    return {code:res.status,body:await res.json()};
+  }
+
+  try{
+    await boot();
+    const host=key(),guest=key(),future=new Date().getUTCFullYear()+1;
+    const created=await req('',host,{
+      title:'週六下午茶聊近況',place:'赤峰街咖啡',note:'每人預算 450 https://example.com/menu',
+      name:'Brad',quorum:3,slots:[future+'-06-10T14:30',future+'-06-11T14:30']
+    });
+    const cafeId=created.body.id;
+
+    // Verify PUBLIC_ORIGIN + auto-inferred cafe theme og:image + note in og:description
+    const html=await (await fetch(base+'/g/'+cafeId)).text();
+    assert.match(html,/https:\/\/hangout\.example\.tw\/cafe\.jpg/);
+    assert.match(html,/每人預算 450/);
+
+    // Host updates title, note, and switches theme to games
+    const updated=await req('/'+cafeId+'/update',host,{title:'改約桌遊下午茶',place:'中山桌遊店',note:'包廂已訂位',theme:'games'});
+    assert.equal(updated.code,200);
+    assert.equal(updated.body.title,'改約桌遊下午茶');
+    assert.equal(updated.body.note,'包廂已訂位');
+    assert.equal(updated.body.theme,'games');
+    const updatedHtml=await (await fetch(base+'/g/'+cafeId)).text();
+    assert.match(updatedHtml,/https:\/\/hangout\.example\.tw\/games\.jpg/);
+
+    // Guest votes & /api/recent returns role and progress accurately
+    await req('/'+cafeId+'/vote',guest,{name:'小安',picks:[0]});
+    const recentRes=await fetch(base+'/api/recent',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({items:[{id:cafeId,token:host},{id:'0011223344556677',token:''},{id:'ffffffffffffffff',token:''}]})
+    });
+    assert.equal(recentRes.status,200);
+    const recent=await recentRes.json();
+    assert.equal(recent.items.length,2);
+    assert.equal(recent.items[0].isHost,true);
+    assert.equal(recent.items[0].theme,'games');
+    assert.equal(recent.items[0].gap,1);
+    assert.equal(recent.items[1].status,'expired');
+
+    // Admin auth: unauthenticated -> 401, wrong password -> 401, missing CSRF -> 403
+    assert.equal((await fetch(base+'/admin')).status,200);
+    assert.equal((await fetch(base+'/api/admin/overview')).status,401);
+    assert.equal((await fetch(base+'/api/admin/login',{method:'POST',body:JSON.stringify({token:'super-secret-token'})})).status,403);
+    const badLogin=await fetch(base+'/api/admin/login',{method:'POST',headers:{'X-Admin-CSRF':'1'},body:JSON.stringify({token:'wrong'})});
+    assert.equal(badLogin.status,401);
+
+    const okLogin=await fetch(base+'/api/admin/login',{method:'POST',headers:{'X-Admin-CSRF':'1'},body:JSON.stringify({token:'super-secret-token'})});
+    assert.equal(okLogin.status,200);
+    const cookie=(okLogin.headers.get('set-cookie')||'').split(';')[0];
+    assert.match(cookie,/^nh_admin=/);
+    const adminHeaders={Cookie:cookie,'X-Admin-CSRF':'1'};
+
+    // Admin overview & search/filter
+    const overview=await (await fetch(base+'/api/admin/overview',{headers:adminHeaders})).json();
+    assert.equal(overview.total,2);
+    assert.equal(overview.byStatus.open,1);
+    assert.equal(overview.byStatus.expired,1);
+
+    const searchList=await (await fetch(base+'/api/admin/gatherings?status=open&q=小安',{headers:adminHeaders})).json();
+    assert.equal(searchList.total,1);
+    assert.equal(searchList.items[0].id,cafeId);
+
+    const detail=await (await fetch(base+'/api/admin/gatherings/'+cafeId,{headers:adminHeaders})).json();
+    assert.equal(detail.note,'包廂已訂位');
+    assert.equal(detail.members.length,2);
+
+    // Admin SQLite backup via VACUUM INTO produces a valid readable SQLite DB
+    const backupRes=await fetch(base+'/api/admin/backup',{headers:adminHeaders});
+    assert.equal(backupRes.status,200);
+    const backupPath=join(dir,'downloaded-backup.db');
+    writeFileSync(backupPath,Buffer.from(await backupRes.arrayBuffer()));
+    const backupDb=new DatabaseSync(backupPath,{readOnly:true});
+    assert.equal(backupDb.prepare('SELECT COUNT(*) AS c FROM gatherings').get().c,2);
+    backupDb.close();
+
+    // Admin batch cleanup preview & execution cleans old expired gathering without touching active open gathering
+    const dryCleanup=await (await fetch(base+'/api/admin/cleanup',{
+      method:'POST',headers:adminHeaders,body:JSON.stringify({days:30,dryRun:true})
+    })).json();
+    assert.equal(dryCleanup.count,1);
+    assert.equal(dryCleanup.sample[0].id,'0011223344556677');
+
+    const execCleanup=await (await fetch(base+'/api/admin/cleanup',{
+      method:'POST',headers:adminHeaders,body:JSON.stringify({days:30,dryRun:false})
+    })).json();
+    assert.equal(execCleanup.deletedCount,1);
+    assert.equal((await fetch(base+'/api/g/0011223344556677')).status,404);
+
+    // Admin single item deletion
+    const delRes=await fetch(base+'/api/admin/gatherings/'+cafeId,{method:'DELETE',headers:adminHeaders});
+    assert.equal(delRes.status,200);
+    assert.equal((await fetch(base+'/api/g/'+cafeId)).status,404);
   }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });

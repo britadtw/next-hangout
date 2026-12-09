@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,change,view} from '../gathering.mjs';
+import {create,change,view,inferTheme} from '../gathering.mjs';
 const now=Date.parse('2030-01-01T00:00:00+08:00');
 const options={name:'Brad',title:'跨年火鍋',place:'公館',quorum:3,slots:['2030-01-06T19:00','2030-01-05T19:00'],deadline:'2030-01-03T19:00'};
 const make=()=>create(options,'owner',now);
@@ -56,4 +56,26 @@ test('unavailable replies are visible, host stays attending and can update place
   change(g,'attend',{name:'小凱',attending:true},'小凱',now);
   assert.deepEqual(view(g,'guest',now).unavailable,[]);
   assert.deepEqual(view(g,'guest',now).attending,['Brad','小凱','小安']);
+});
+test('notes, theme inference and host info updates (title, place, note, theme)',()=>{
+  assert.equal(inferTheme('週六下午茶','中山站咖啡廳'),'cafe');
+  assert.equal(inferTheme('下班居酒屋小酌','東區'),'drinks');
+  assert.equal(inferTheme('週末桌遊團','西門'),'games');
+  assert.equal(inferTheme('週日打羽球','運動中心'),'outdoors');
+  assert.equal(inferTheme('麻辣火鍋','公館'),'food');
+
+  const g=create({...options,title:'週末打羽球',note:'請自備球拍，場地費均分'},'owner',now);
+  const initial=view(g,'guest',now);
+  assert.equal(initial.theme,'outdoors');
+  assert.equal(initial.note,'請自備球拍，場地費均分');
+
+  change(g,'update',{title:'改約桌遊下午茶',place:'公館桌遊店',note:'每人低消 200',theme:'games'},'owner',now);
+  const updated=view(g,'guest',now);
+  assert.equal(updated.title,'改約桌遊下午茶');
+  assert.equal(updated.place,'公館桌遊店');
+  assert.equal(updated.note,'每人低消 200');
+  assert.equal(updated.theme,'games');
+
+  assert.throws(()=>create({...options,theme:'unknown'},'owner',now));
+  assert.throws(()=>create({...options,note:'x'.repeat(301)},'owner',now));
 });

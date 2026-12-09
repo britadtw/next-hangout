@@ -25,6 +25,7 @@ jobs:
           node --check server.mjs
           node --check gathering.mjs
           node --check public/app.mjs
+          node --check public/admin.mjs
 
       - name: Test
         run: npm test
@@ -50,6 +51,10 @@ jobs:
           app_port: '3226'
           # nginx 透過 main_network 連 next-hangout:3226
           network: main_network
+          env: |
+            PUBLIC_ORIGIN=https://next-hangout.britad.com
+          secret_env: |
+            ADMIN_TOKEN=${{ secrets.ADMIN_TOKEN }}
           volumes: |
             next-hangout-data:/app/data
           telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -1,3 +1,17 @@
+export const THEMES = ['food', 'cafe', 'drinks', 'games', 'outdoors'];
+const THEME_RULES = [
+  ['drinks', /酒|小酌|乾杯|居酒屋|酒吧|bar|熱炒|串燒|微醺|暢飲|ktv|唱歌/i],
+  ['cafe', /咖啡|下午茶|甜點|蛋糕|早午餐|brunch|茶敘|讀書/i],
+  ['games', /桌遊|麻將|switch|電玩|劇本殺|密室|狼人殺|電影|看片|派對/i],
+  ['outdoors', /球|羽球|籃球|網球|排球|爬山|登山|露營|野餐|跑步|單車|騎車|健身|游泳|散步|踏青|衝浪/i]
+];
+
+export function inferTheme(title = '', place = '') {
+  const text = `${title} ${place}`;
+  for (const [id, re] of THEME_RULES) if (re.test(text)) return id;
+  return 'food';
+}
+
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), {status});
 }
@@ -7,6 +21,12 @@ function field(value, limit, required = true) {
   const text = value.trim();
   requireThat(text.length <= limit && (!required || text.length > 0), '請檢查必填欄位及字數');
   return text;
+}
+
+function pickTheme(value, title, place) {
+  if (value === undefined || value === '') return inferTheme(title, place);
+  requireThat(THEMES.includes(value), '不支援的聚會主題');
+  return value;
 }
 
 // datetime-local entries always refer to the Asia/Taipei wall clock.
@@ -26,8 +46,12 @@ export function create(data, owner, now) {
   const earliest = Math.min(...times);
   const deadline = data.deadline ? future(data.deadline, now) : earliest;
   requireThat(deadline <= earliest, '回覆期限需在最早的候選時段之前或同時');
+  const title = field(data.title, 60);
+  const place = field(data.place ?? '', 100, false);
+  const note = field(data.note ?? '', 300, false);
+  const theme = pickTheme(data.theme, title, place);
   return {
-    title:field(data.title,60), place:field(data.place ?? '',100,false), quorum:data.quorum,
+    title, place, note, theme, quorum:data.quorum,
     times, deadline, owner, status:'open', winner:null,
     members:[{key:owner,name:field(data.name,24),picks:times.map((_,i)=>i),attending:false}]
   };
@@ -72,8 +96,10 @@ export function change(g,action,data,key,now) {
     requireThat(g.owner === key, '這項操作需要發起人身分',403);
     if (action === 'update') {
       requireThat(status !== 'closed' && (status !== 'confirmed' || g.times[g.winner] > now), '這場聚會目前無法編輯資訊',409);
-      g.place = field(data.place ?? '',100,false);
+      if (data.place !== undefined) g.place = field(data.place ?? '',100,false);
       if (data.title !== undefined) g.title = field(data.title,60);
+      if (data.note !== undefined) g.note = field(data.note ?? '',300,false);
+      if (data.theme !== undefined && data.theme !== '') g.theme = pickTheme(data.theme, g.title, g.place);
     } else if (action === 'close') {
       requireThat(status !== 'closed' && (status !== 'confirmed' || g.times[g.winner] > now), '這場聚會已結束',409);
       g.status = 'closed';
@@ -92,8 +118,9 @@ export function change(g,action,data,key,now) {
 }
 export function view(g,key,now) {
   const me = g.members.find(p=>p.key===key);
+  const theme = THEMES.includes(g.theme) ? g.theme : inferTheme(g.title, g.place);
   return {
-    title:g.title,place:g.place,quorum:g.quorum,deadline:g.deadline,status:phase(g,now),winner:g.winner,now,
+    title:g.title,place:g.place,note:g.note??'',theme,quorum:g.quorum,deadline:g.deadline,status:phase(g,now),winner:g.winner,now,
     host:g.members[0].name,isHost:g.owner===key, me:me ? {name:me.name,picks:me.picks,attending:me.attending}:null,
     slots:g.times.map((time,i)=>({time,names:g.members.filter(p=>p.picks.includes(i)).map(p=>p.name)})),
     attending:g.members.filter(p=>p.attending).map(p=>p.name),
