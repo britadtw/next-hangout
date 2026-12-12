@@ -101,8 +101,8 @@ function resolveOrigin(req){
 }
 
 function renderInvitePage(id, origin) {
-  let title = '下次就約這天 · 朋友揪團';
-  let desc = '免登入的朋友聚會日期投票。丟幾個你有空的日子給朋友，人湊齊了，這一攤就約好了。';
+  let title = '下次就約這天｜免登入聚會約時間，人數到了自動成團';
+  let desc = '免費、免登入的朋友聚會約時間工具。排 2～5 個候選時段、設定成團人數，朋友用同一條連結勾選有空的日子，第一個湊滿人的時段自動定案。';
   let imgPath = '/hotpot.jpg';
   if(id){
     const row = lookup.get(id);
@@ -132,14 +132,56 @@ function renderInvitePage(id, origin) {
       }
     }
   }
-  const safeTitle = escHtml(title);
-  const safeDesc = escHtml(desc);
-  const safeImg = escHtml(origin + imgPath);
-  return htmlTemplate
-    .replace('<title>下次就約這天 · 朋友揪團</title>',`<title>${safeTitle}</title>`)
-    .replace('content="下次就約這天 · 朋友揪團"',`content="${safeTitle}"`)
-    .replace('content="免登入的朋友聚會日期投票。丟幾個你有空的日子給朋友，人湊齊了，這一攤就約好了。"',`content="${safeDesc}"`)
-    .replace('content="/hotpot.jpg"',`content="${safeImg}"`);
+  const home = !id;
+  const page = home ? htmlTemplate.replace(/<!--\/?home-only-->/g,'') : htmlTemplate.replace(/<!--home-only-->[\s\S]*?<!--\/home-only-->/g,'');
+  // Invitations are private to whoever holds the link; only the home page is meant for search.
+  return page
+    .replaceAll('__TITLE__',()=>escHtml(title))
+    .replaceAll('__DESC__',()=>escHtml(desc))
+    .replaceAll('__IMAGE__',()=>escHtml(origin + imgPath))
+    .replaceAll('__ROBOTS__',home ? 'index,follow,max-image-preview:large' : 'noindex')
+    .replaceAll('__URL__',()=>escHtml(origin + (home ? '/' : '/g/' + id)))
+    .replaceAll('__ORIGIN__',()=>escHtml(origin));
+}
+
+function publicText(path, origin) {
+  if(path==='/robots.txt') return ['text/plain; charset=utf-8',`User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: ${origin}/sitemap.xml
+`];
+  if(path==='/sitemap.xml') return ['application/xml; charset=utf-8',`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+</urlset>
+`];
+  if(path==='/llms.txt') return ['text/plain; charset=utf-8',`# 下次就約這天
+
+> 免費、免登入的朋友聚會約時間工具。發起人排出 2～5 個候選時段並設定成團人數，朋友用同一條連結勾選有空的日子，第一個湊滿人的時段自動定案。
+
+## 重點
+
+- 候選時段：2～5 個；成團門檻：2～99 人；發起人自動算進每個時段。
+- 成團規則：送出回覆時結算，第一個達到門檻且尚未過期的時段定案；同時達標以發起人排的順序為準。
+- 未達門檻：發起人可用現有人數定案、延後回覆期限或結束邀約。
+- 成團後：未回覆者可追加出席，出席者可退出，定案日期不變；可加入行事曆、傳到 LINE。
+- 使用方式：免註冊、免安裝，把連結貼到 LINE 群組即可回覆。
+- 時區：所有時間以台灣時間（UTC+8）顯示。
+- 隱私：邀約頁只給持有連結的人，不提供搜尋引擎收錄。
+- 費用：免費。語言：繁體中文（台灣）。
+
+## 頁面
+
+- [首頁](${origin}/): 介紹、成團範例、常見問題
+- [開一攤](${origin}/?create): 建立新的聚會邀約
+
+## 作者
+
+- [Brad 又做了個東西](https://portaly.cc/bradmakeitagain): 作者的作品總覽
+`];
+  return null;
 }
 
 async function body(req, limit = 8192) {
@@ -256,7 +298,7 @@ const server=createServer(async(req,res)=>{
       requireThat(adminToken,'找不到頁面',404);
       if(req.method==='GET' && Object.hasOwn(adminFiles,path)){
         const asset=assets.get(adminFiles[path]);
-        return send(200,asset.type,asset.buf);
+        return send(200,asset.type,asset.buf,{'X-Robots-Tag':'noindex, nofollow'});
       }
       if(path==='/api/admin/session' && req.method==='GET'){
         return send(200,'application/json',JSON.stringify({authenticated:isAdminAuthenticated(req)}));
@@ -428,8 +470,10 @@ const server=createServer(async(req,res)=>{
 
     const inviteMatch=/^\/g\/([a-f0-9]{16})$/.exec(path);
     if(req.method==='GET' && (inviteMatch || path==='/')){
-      return send(200,mime.html,renderInvitePage(inviteMatch?.[1],resolveOrigin(req)));
+      return send(200,mime.html,renderInvitePage(inviteMatch?.[1],resolveOrigin(req)),inviteMatch ? {'X-Robots-Tag':'noindex'} : {});
     }
+    const textFile = req.method==='GET' ? publicText(path,resolveOrigin(req)) : null;
+    if(textFile) return send(200,textFile[0],textFile[1],{'Cache-Control':'public, max-age=3600'});
     if(req.method==='GET' && Object.hasOwn(files,path)){
       const asset=assets.get(files[path]);
       if(req.headers['if-none-match']===asset.etag){

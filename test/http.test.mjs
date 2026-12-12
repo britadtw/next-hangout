@@ -127,9 +127,33 @@ test('legacy DB migration, PUBLIC_ORIGIN theme OG image, recent lookup, and admi
     const cafeId=created.body.id;
 
     // Verify PUBLIC_ORIGIN + auto-inferred cafe theme og:image + note in og:description
-    const html=await (await fetch(base+'/g/'+cafeId)).text();
+    const inviteRes=await fetch(base+'/g/'+cafeId);
+    assert.equal(inviteRes.headers.get('x-robots-tag'),'noindex');
+    const html=await inviteRes.text();
     assert.match(html,/https:\/\/hangout\.example\.tw\/cafe\.jpg/);
     assert.match(html,/每人預算 450/);
+    assert.match(html,/<meta name="robots" content="noindex">/);
+    assert.doesNotMatch(html,/application\/ld\+json|home-only|__[A-Z]+__/);
+
+    // Public home: indexable, canonical, readable rules, and FAQ markup that matches the visible answers
+    const homeRes=await fetch(base+'/');
+    assert.equal(homeRes.status,200);
+    assert.equal(homeRes.headers.get('x-robots-tag'),null);
+    const homeHtml=await homeRes.text();
+    assert.match(homeHtml,/<meta name="robots" content="index,follow/);
+    assert.match(homeHtml,/<link rel="canonical" href="https:\/\/hangout\.example\.tw\/">/);
+    assert.doesNotMatch(homeHtml,/home-only|__[A-Z]+__/);
+    const ld=JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(homeHtml)[1]);
+    assert.ok(ld['@graph'].some(node=>node['@type']==='WebApplication'));
+    for(const item of ld['@graph'].find(node=>node['@type']==='FAQPage').mainEntity){
+      assert.ok(homeHtml.includes('<summary>'+item.name+'</summary><p>'+item.acceptedAnswer.text+'</p>'),item.name);
+    }
+    assert.match(await (await fetch(base+'/robots.txt')).text(),/Sitemap: https:\/\/hangout\.example\.tw\/sitemap\.xml/);
+    const sitemap=await (await fetch(base+'/sitemap.xml')).text();
+    assert.match(sitemap,/<loc>https:\/\/hangout\.example\.tw\/<\/loc>/);
+    assert.doesNotMatch(sitemap,/\/g\//);
+    assert.match(await (await fetch(base+'/llms.txt')).text(),/2～5 個/);
+    assert.equal((await fetch(base+'/admin')).headers.get('x-robots-tag'),'noindex, nofollow');
 
     // Host updates title, note, and switches theme to games
     const updated=await req('/'+cafeId+'/update',host,{title:'改約桌遊下午茶',place:'中山桌遊店',note:'包廂已訂位',theme:'games'});

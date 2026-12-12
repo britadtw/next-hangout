@@ -51,6 +51,14 @@ h1>span{display:block}
 .how b{font:italic bold 18px Georgia;color:var(--red)}
 .how h3,.how p{margin:3px 0}
 .how p{font-size:14px}
+.about{border-top:1px solid var(--line);margin:0 0 28px;padding-top:6px;max-width:760px}
+.about h2{font-size:20px}
+.about p,.about li{font-size:15px}
+.about ul{padding-left:1.3em}
+.about a:not(.primary){color:var(--red);font-weight:700}
+.faq details{border-top:1px solid var(--line)}
+.faq summary{cursor:pointer;font-weight:700;padding:10px 0;min-height:44px}
+.faq details p{margin:0 0 12px}
 footer{border-top:1px solid var(--line);padding-top:16px;padding-bottom:22px}
 footer a{display:inline-flex;align-items:center;gap:9px;font-size:13px}
 footer img{border-radius:50%}

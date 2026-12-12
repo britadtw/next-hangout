@@ -39,3 +39,10 @@ npm test
 - `ADMIN_TOKEN`：啟用 `/admin` 管理後台的登入密碼（未設定時 `/admin` 與 `/api/admin/*` 預設關閉）；支援營運數據總覽、聚會搜尋篩選、單筆／批次清理舊資料與 SQLite 線上快照備份。
 
 開發這類透過通訊軟體分享的工具程式時，請參考 [AGENTS.md](./AGENTS.md) 中的「台灣 LINE 群組與手機小工具開發守則」。
+
+## 搜尋與 AI 收錄
+
+- 公開頁只有首頁 `/`：伺服器回傳的 HTML 內含成團範例、FAQ、canonical、Open Graph 與 JSON-LD。`public/index.html` 中 `<!--home-only-->` 包住的區塊只在首頁輸出；FAQ 結構化資料必須和頁面上的問答逐字一致，測試會檢查。
+- `/robots.txt`、`/sitemap.xml`、`/llms.txt` 由 `server.mjs` 產生，網址來源為 `PUBLIC_ORIGIN`。
+- 私人路由：邀約頁 `/g/:id` 與 `/admin` 回傳 `X-Robots-Tag: noindex`，邀約頁另含 `<meta name="robots" content="noindex">`，不列入 sitemap。
+- 修改候選時段數、成團門檻或定案規則時，同步更新首頁說明、FAQ、JSON-LD 與 `llms.txt`。
