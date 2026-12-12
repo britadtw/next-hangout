@@ -5,4 +5,50 @@
 <section class="preview" aria-label="互動示範邀約"><div class="ticket"><div class="ticket-head"><span>週末邀約單</span><span id="demo-badge">試玩</span></div><img class="meal" src="/hotpot.jpg" width="820" height="820" alt="黃桌上的麻辣鍋與三副藍邊碗筷"><div class="ticket-body"><h2>週五，下班吃火鍋</h2><p>公館 · 晚上 7 點</p><div class="ticket-line"><span class="faces" id="demo-faces" aria-hidden="true"><i>安</i><i>凱</i><i>B</i></span><strong id="demo-count">3 / 4 人</strong></div><button id="demo" class="demo">差你一位，試試看 ↗</button></div></div></section></div>
 <section class="how"><h2>一攤怎麼約成？</h2><div><article><b>01</b><h3>挑幾個日子</h3><p>選 2～5 個時段，訂好幾人就出發。</p></article><article><b>02</b><h3>丟進群組</h3><p>朋友用手機勾選能到的時間。</p></article><article><b>03</b><h3>湊齊就成團</h3><p>第一個達標的時段，就是聚會日。</p></article></div></section></main>
 <p id="notice" role="status" aria-live="polite"></p><footer><a href="https://www.threads.com/@bradmadeitagain"><img src="/brad.jpg" alt="" width="32" height="32">Brad 又做了個東西 ↗</a></footer>
+<!-- brad-stats -->
+<details style="font:13px/1.7 system-ui;max-width:38rem;margin:12px auto;padding:0 16px;text-align:center">
+<summary style="cursor:pointer;line-height:44px">匿名統計說明</summary>
+本作品在瀏覽器本機記下最近瀏覽及完成日期，估計每日及每月人數。作品總覽只累計瀏覽、來源分類、完成、分享操作與贊助點擊，不傳送姓名、房號、照片、卡片內容、完整網址或訪客識別碼。可開啟 GPC 或 DNT 停用這項統計。
+</details>
+<script>
+// First-party, aggregate-only counters. Never include payloads, URLs or IDs.
+(()=>{
+ const host=location.hostname;
+ if(!host.endsWith('.britad.com')||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return;
+ const useful=host==='useful.britad.com';
+ function source(){
+  try{
+   const h=new URL(document.referrer).hostname;
+   if(h===host)return 'internal';
+   for(const [domain,label] of Object.entries({'threads.com':'Threads','threads.net':'Threads','instagram.com':'Instagram','facebook.com':'Facebook','line.me':'LINE','google.com':'Google','google.com.tw':'Google','portaly.cc':'Portaly'}))
+    if(h===domain||h.endsWith('.'+domain))return label;
+   return 'other';
+  }catch{return 'direct'}
+ }
+ function emit(type){
+  const body={type};
+  if(type==='view')body.source=source();
+  if(type==='view'||type==='finish'){
+   const d=new Date(Date.now()+28800000).toISOString().slice(0,10);
+   try{
+    const key='brad.stats.'+type,prev=localStorage.getItem(key)||'';
+    localStorage.setItem(key,d);
+    body.daily=prev!==d;body.monthly=prev.slice(0,7)!==d.slice(0,7);
+   }catch{}
+  }
+  fetch('https://useful.britad.com/ops/event',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body:JSON.stringify(body)}).catch(()=>{});
+ }
+ emit('view');
+ const coffee='a[href="https://portaly.cc/bradmakeitagain/support"]';
+ document.addEventListener('click',e=>{
+  if(!(e.target instanceof Element))return;
+  if(e.target.closest(coffee))emit('coffee');
+  if(useful&&e.target.closest('a[download]'))emit('finish');
+  if(e.target.closest('[data-copy-invite],#shareCopy,#link,#lineInvite,#resultCopy,#lineResult,#copyShareUrlBtn,#sheetContent a[href^="https://line.me/"]')||
+   e.target.closest('[data-action="copy"]')?.textContent.includes('複製邀請'))emit('share');
+ },true);
+ document.addEventListener('brad:finish',()=>emit('finish'));
+})();
+</script>
+<!-- end-stats -->
 </body></html>

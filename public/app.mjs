@@ -421,6 +421,7 @@ function render(s) {
   const draft = captureDraft();
   const slotExpiryMask = s.slots.map(slot=>slot.time<=cur);
   const next=JSON.stringify([s.status,s.deadline,s.title,s.place,s.note,s.theme,s.isHost,s.me,slotExpiryMask]);
+  if(s.status==='confirmed' && state?.status!=='confirmed') document.dispatchEvent?.(new Event('brad:finish'));
   state=s;
   if(layout!==next){layout=next;layoutFor(s,draft);}
   if($('slots')) s.slots.forEach(({time,names},i)=>{
