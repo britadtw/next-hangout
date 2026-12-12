@@ -329,6 +329,7 @@ function layoutFor(s, draft={}) {
     if(s.slots[s.winner].time>cur && !s.isHost){
       middle+='<form id="attend" class="box">'+(s.me?'':'<label class="field">你的暱稱<input name="name" maxlength="24" value="'+esc(nameVal)+'" required placeholder="輸入暱稱直接加一"></label>')+'<button class="sub">'+(s.me?.attending?'取消我的出席':'我也要去 ＋1')+'</button></form>';
     }
+    middle+='<a href="https://portaly.cc/bradmakeitagain/support" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;justify-content:center;width:fit-content;min-height:44px;margin:4px auto 0;font-size:13px;font-weight:400;color:inherit;text-underline-offset:3px">☕ 請 Brad 喝杯咖啡</a>';
   }else if(s.status==='expired'){
     const bestSlot = (s.slots.filter(x=>x.time>cur).sort((a,b)=>b.names.length-a.names.length)[0] || s.slots[0]);
     middle='<div class="box"><h2>回覆截止了</h2><p class="hint">目前最多人可到的時段：'+date.format(bestSlot.time)+'（'+bestSlot.names.length+' 人）</p><div id="slots"></div><p id="unavailable" class="hint unavailable" hidden></p></div>';
