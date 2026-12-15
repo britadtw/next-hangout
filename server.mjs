@@ -11,7 +11,10 @@ const root = new URL('./',import.meta.url);
 const dbPath = process.env.MEET_DB || fileURLToPath(new URL('data/gatherings.db',root));
 if(dbPath !== ':memory:') mkdirSync(dirname(dbPath),{recursive:true});
 const db = new DatabaseSync(dbPath);
-db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS gatherings (id TEXT PRIMARY KEY, creation TEXT UNIQUE, content TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)');
+db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS gatherings (id TEXT PRIMARY KEY, creation TEXT UNIQUE, content TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)');
+// secure_delete zeroes freed space in the database file; the write-ahead log still holds old copies
+// of every changed page until it is checkpointed and truncated.
+const eraseOldPages = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 
 const cols = new Set(db.prepare('PRAGMA table_info(gatherings)').all().map(c=>c.name));
 if(!cols.has('created_at')) db.exec('ALTER TABLE gatherings ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
@@ -417,6 +420,7 @@ const server=createServer(async(req,res)=>{
           requireThat(info.changes > 0,'找不到該筆聚會',404);
           db.exec('COMMIT');
         } catch(e){db.exec('ROLLBACK');throw e;}
+        eraseOldPages();
         dropSubscribers(gid);
         return send(200,'application/json',JSON.stringify({ok:true,deleted:gid}));
       }
@@ -448,6 +452,7 @@ const server=createServer(async(req,res)=>{
           for(const item of matched) deleteById.run(item.id);
           db.exec('COMMIT');
         } catch(e){db.exec('ROLLBACK');throw e;}
+        eraseOldPages();
         for(const item of matched) dropSubscribers(item.id);
         return send(200,'application/json',JSON.stringify({dryRun:false,deletedCount:matched.length}));
       }
@@ -568,6 +573,8 @@ const server=createServer(async(req,res)=>{
       db.exec('COMMIT');
     } catch(e){db.exec('ROLLBACK');throw e;}
     if(write && id){
+      // Renames and edits replace earlier text, which must not linger in old pages.
+      eraseOldPages();
       const set=subscribers.get(id);
       if(set) for(const client of set) client.write('data: update\n\n');
     }
