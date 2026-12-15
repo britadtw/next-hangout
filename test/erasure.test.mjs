@@ -15,6 +15,30 @@ function leftovers(dbFile, markers){
   return markers.filter(marker=>bytes.includes(marker));
 }
 
+test('page copies an earlier run left in the write-ahead log are cleared at startup',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'hangout-erase-startup-'));
+  const dbFile=join(dir,'crashed.db');
+  // A process that exits without closing the database leaves its write-ahead log behind.
+  const crashed=spawn(process.execPath,['--no-warnings','-e',`
+    const {DatabaseSync}=require('node:sqlite');
+    const db=new DatabaseSync(process.argv[1]);
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; CREATE TABLE gatherings (id TEXT PRIMARY KEY, creation TEXT UNIQUE, content TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)');
+    db.prepare('INSERT INTO gatherings VALUES (?,?,?,1,1)').run('0123456789abcdef','crash-owner',JSON.stringify({title:'當機前的舊名稱'}));
+    db.prepare('UPDATE gatherings SET content=? WHERE id=?').run(JSON.stringify({title:'新名稱'}),'0123456789abcdef');
+    process.exit(0);
+  `,dbFile],{stdio:'inherit'});
+  await once(crashed,'exit');
+  assert.deepEqual(leftovers(dbFile,['當機前的舊名稱']),['當機前的舊名稱']);
+  const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env:{...process.env,MEET_DB:dbFile,PORT:'0',HOST:'127.0.0.1'},stdio:['ignore','pipe','inherit']});
+  try{
+    await Promise.race([once(createInterface({input:proc.stdout}),'line'),once(proc,'exit').then(()=>{throw Error('server exited');})]);
+    assert.deepEqual(leftovers(dbFile,['當機前的舊名稱']),[]);
+  }finally{
+    if(proc.exitCode===null && !proc.signalCode){const stopped=once(proc,'exit');proc.kill();await stopped;}
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
+
 test('deleted gatherings and replaced text leave no bytes in the database files while the server runs',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'hangout-erase-test-'));
   const dbFile=join(dir,'erase.db');

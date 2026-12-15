@@ -39,6 +39,8 @@ if(legacyRows.length){
     db.exec('COMMIT');
   } catch(e){db.exec('ROLLBACK');throw e;}
 }
+// A run that stopped without closing the database leaves its write-ahead log behind.
+eraseOldPages();
 
 const ping = db.prepare('SELECT 1 AS ok');
 const insert = db.prepare('INSERT INTO gatherings (id, creation, content, created_at, updated_at) VALUES (?,?,?,?,?)');
