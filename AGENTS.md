@@ -54,3 +54,7 @@ description: 專案架構規範與台灣 LINE 群組／手機小工具（Web Uti
 - **時區一致**：所有候選時段與期限皆以台灣時間（`Asia/Taipei`, `UTC+8`）解讀與格式化；前端判斷過期時應參考伺服器回傳的 `now` 以消除手機時鐘誤差。
 - **交易安全**：所有寫入操作必須在 `server.mjs` 的 SQLite `BEGIN IMMEDIATE` 交易內執行，確保多人同時送出最後一票時，只會由先進入交易者成團定案。
 - **驗證方式**：每次修改後執行 `npm test` 確認核心邏輯（`test/gathering.test.mjs`）與 HTTP／資料庫整合測試（`test/http.test.mjs`）全數通過。
+
+## 跨專案開發原則
+
+新增作品、修改公開或私人頁面、分享、統計及收益流程時，依照[共同開發原則](PROJECT-PRINCIPLES.md)驗收。
