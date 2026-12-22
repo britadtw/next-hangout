@@ -151,7 +151,28 @@ test('legacy DB migration, PUBLIC_ORIGIN theme OG image, recent lookup, and admi
     assert.match(await (await fetch(base+'/robots.txt')).text(),/Sitemap: https:\/\/hangout\.example\.tw\/sitemap\.xml/);
     const sitemap=await (await fetch(base+'/sitemap.xml')).text();
     assert.match(sitemap,/<loc>https:\/\/hangout\.example\.tw\/<\/loc>/);
+    assert.match(sitemap,/<loc>https:\/\/hangout\.example\.tw\/guide<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
     assert.doesNotMatch(sitemap,/\/g\//);
+    assert.equal(ld['@graph'].find(node=>node['@type']==='WebSite').name,'下次就約這天');
+    assert.match(homeHtml,/og:image" content="https:\/\/hangout\.example\.tw\/og\.jpg"/);
+
+    // Public guide: indexable, reachable from home, carries the same anonymous counter
+    const guideRes=await fetch(base+'/guide');
+    assert.equal(guideRes.status,200);
+    assert.equal(guideRes.headers.get('x-robots-tag'),null);
+    const guideHtml=await guideRes.text();
+    assert.match(guideHtml,/<link rel="canonical" href="https:\/\/hangout\.example\.tw\/guide">/);
+    assert.match(guideHtml,/匿名統計說明[\s\S]*ops\/event/);
+    assert.doesNotMatch(guideHtml,/__[A-Z]+__/);
+    assert.ok(homeHtml.includes('href="/guide"'));
+
+    // HEAD answers like GET; unknown pages lead back home without being indexed
+    for(const path of ['/','/guide','/robots.txt','/og.jpg','/g/'+cafeId]) assert.equal((await fetch(base+path,{method:'HEAD'})).status,200,path);
+    assert.equal((await fetch(base+'/favicon.ico')).headers.get('content-type'),'image/x-icon');
+    assert.match(await (await fetch(base+'/indexnow.txt')).text(),/^[a-f0-9]{32}$/);
+    const missing=await fetch(base+'/nope');
+    assert.equal(missing.status,404);
+    assert.match(await missing.text(),/name="robots" content="noindex"/);
     assert.match(await (await fetch(base+'/llms.txt')).text(),/2～5 個/);
     assert.equal((await fetch(base+'/admin')).headers.get('x-robots-tag'),'noindex, nofollow');
 

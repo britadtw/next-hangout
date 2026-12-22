@@ -66,16 +66,26 @@ const files = {
   '/drinks.jpg':'drinks.jpg',
   '/games.jpg':'games.jpg',
   '/outdoors.jpg':'outdoors.jpg',
-  '/brad.jpg':'brad.jpg'
+  '/brad.jpg':'brad.jpg',
+  '/og.jpg':'og.jpg',
+  '/icon-192.png':'icon-192.png',
+  '/favicon.ico':'favicon.ico',
+  '/indexnow.txt':'indexnow.txt'
 };
+// Indexable pages and the day their copy last changed. Update the date when the text changes.
+const pages = {'/':'2026-12-22','/guide':'2026-12-22'};
 const adminFiles = {'/admin':'admin.html','/admin.mjs':'admin.mjs'};
-const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',jpg:'image/jpeg'};
+const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',jpg:'image/jpeg',png:'image/png',ico:'image/x-icon',txt:'text/plain; charset=utf-8'};
 function loadAsset(name){
   const buf = readFileSync(new URL('public/'+name,root));
   return {buf,type:mime[name.split('.').pop()],etag:'"'+createHash('sha1').update(buf).digest('hex').slice(0,16)+'"'};
 }
 const assets = new Map([...Object.values(files),...Object.values(adminFiles)].map(name=>[name,loadAsset(name)]));
 const htmlTemplate = assets.get('index.html').buf.toString('utf8');
+// The guide reuses the home page's anonymous counter and its notice, so there is one copy to maintain.
+const guideTemplate = readFileSync(new URL('public/guide.html',root),'utf8')
+  .replace('__STATS__',()=>/<!-- brad-stats -->[\s\S]*<!-- end-stats -->/.exec(htmlTemplate)[0]);
+const notFound = '<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>找不到這個頁面｜下次就約這天</title><link rel="stylesheet" href="/style.css"><main class="guide"><h1>找不到這個頁面</h1><p>連結可能打錯了。</p><p><a class="primary" href="/">回首頁</a></p></main></html>';
 const twDate = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const escHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idPattern = /^[a-f0-9]{32}$/;
@@ -138,6 +148,7 @@ function renderInvitePage(id, origin) {
     }
   }
   const home = !id;
+  if(home) imgPath = '/og.jpg';
   const page = home ? htmlTemplate.replace(/<!--\/?home-only-->/g,'') : htmlTemplate.replace(/<!--home-only-->[\s\S]*?<!--\/home-only-->/g,'');
   // Invitations are private to whoever holds the link; only the home page is meant for search.
   return page
@@ -159,7 +170,7 @@ Sitemap: ${origin}/sitemap.xml
 `];
   if(path==='/sitemap.xml') return ['application/xml; charset=utf-8',`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+${Object.entries(pages).map(([page,day])=>`  <url><loc>${origin}${page}</loc><lastmod>${day}</lastmod></url>`).join('\n')}
 </urlset>
 `];
   if(path==='/llms.txt') return ['text/plain; charset=utf-8',`# 下次就約這天
@@ -180,6 +191,7 @@ Sitemap: ${origin}/sitemap.xml
 ## 頁面
 
 - [首頁](${origin}/): 介紹、成團範例、常見問題
+- [聚會約時間教學](${origin}/guide): 四種約時間方法比較、五個原則、成團人數建議、邀約訊息範本
 - [開一攤](${origin}/?create): 建立新的聚會邀約
 
 ## 作者
@@ -295,6 +307,8 @@ const server=createServer(async(req,res)=>{
   try {
     const reqUrl=new URL(req.url,'http://localhost');
     const path=reqUrl.pathname;
+    // Link checkers and crawlers send HEAD; Node leaves the body out of the reply.
+    if(req.method==='HEAD' && !path.startsWith('/api/')) req.method='GET';
     if(path==='/api/health' && req.method==='GET'){
       ping.get();
       return send(200,'application/json',JSON.stringify({ok:true}));
@@ -479,6 +493,7 @@ const server=createServer(async(req,res)=>{
     if(req.method==='GET' && (inviteMatch || path==='/')){
       return send(200,mime.html,renderInvitePage(inviteMatch?.[1],resolveOrigin(req)),inviteMatch ? {'X-Robots-Tag':'noindex'} : {});
     }
+    if(req.method==='GET' && path==='/guide') return send(200,mime.html,guideTemplate.replaceAll('__ORIGIN__',()=>escHtml(resolveOrigin(req))));
     const textFile = req.method==='GET' ? publicText(path,resolveOrigin(req)) : null;
     if(textFile) return send(200,textFile[0],textFile[1],{'Cache-Control':'public, max-age=3600'});
     if(req.method==='GET' && Object.hasOwn(files,path)){
@@ -489,6 +504,7 @@ const server=createServer(async(req,res)=>{
       }
       return send(200,asset.type,asset.buf,{'ETag':asset.etag,'Cache-Control':'public, max-age=60, must-revalidate'});
     }
+    if(req.method==='GET' && !path.startsWith('/api/')) return send(404,mime.html,notFound);
     if(path==='/api/recent' && req.method==='POST'){
       const data = await body(req,16384);
       const rawItems = Array.isArray(data.items) ? data.items.slice(0,20) : [];
