@@ -231,6 +231,21 @@ function confirmedMessage(s){
 function lineShareURL(text){
   return 'https://line.me/R/share?text='+encodeURIComponent(text);
 }
+// iPads report a Macintosh user agent, so check the touch points as well.
+const phone=/Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>1);
+// Only LINE on phones understands line.me/R/share. A computer lands on LINE's homepage, so copy the same text there.
+async function sendToLine(e,text){
+  if(phone) return;
+  e.preventDefault();
+  const link=e.currentTarget;
+  if(await copyText(text)) flash(link,'已複製，貼到 LINE');
+}
+function flash(button,text){
+  button.dataset.label=button.dataset.label??button.textContent; // A second click must not save the copied message as the label.
+  button.textContent=text;
+  clearTimeout(button.flashing);
+  button.flashing=setTimeout(()=>{button.textContent=button.dataset.label;},2200);
+}
 function googleCalendarURL(s){
   const start=s.slots[s.winner].time;
   const end=start+2*3600000;
@@ -271,12 +286,13 @@ function downloadICS(s){
   a.click();
 }
 async function copyText(text, okMsg='已複製，可以貼到 LINE 群組了') {
-  try {await navigator.clipboard.writeText(text);notify(okMsg);}
+  try {await navigator.clipboard.writeText(text);notify(okMsg);return true;}
   catch {
     $('manual').hidden=false;
     $('manual').value=text;
     $('manual').focus();$('manual').select();
-    notify('已選取文字，請長按複製後貼到群組');
+    notify('已選取文字，請'+(phone?'長按':'按 Ctrl+C（Mac 按 ⌘C）')+'複製後貼到群組');
+    return false;
   }
 }
 
@@ -339,6 +355,7 @@ function layoutFor(s, draft={}) {
 
   if($('link')) $('link').onclick=()=>copyText(inviteURL(),'已複製邀請連結');
   if($('shareCopy')) $('shareCopy').onclick=()=>copyText(inviteMessage(state));
+  if($('lineInvite')) $('lineInvite').onclick=e=>sendToLine(e,inviteMessage(state));
   if($('copyHostLink')) $('copyHostLink').onclick=()=>copyText(inviteURL()+'#host='+deviceKey(),'已複製主揪備份連結（請勿貼到群組）');
 
   if($('slots')) {
@@ -366,6 +383,7 @@ function layoutFor(s, draft={}) {
     mutate('attend',{name,attending:!state.me?.attending});
   };
   if($('resultCopy')) $('resultCopy').onclick=()=>copyText(confirmedMessage(state));
+  if($('lineResult')) $('lineResult').onclick=e=>sendToLine(e,confirmedMessage(state));
   if($('icsBtn')) $('icsBtn').onclick=()=>downloadICS(state);
   if($('updateInfo')) {
     $('updateInfo').addEventListener('input',()=>{hostFormDirty=true;});

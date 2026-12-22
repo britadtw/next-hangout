@@ -28,7 +28,7 @@ description: 專案架構規範與台灣 LINE 群組／手機小工具（Web Uti
 - 不同版本的 LINE WebView 對 `navigator.clipboard` 與 `navigator.share` 支援度不一。
 - **規範**：
   - 提供排版清楚的群組訊息範本（含主題、時間、地點、名單與連結），而非只丟一條裸連結。
-  - 同時提供 **「複製文字」**（失敗時自動展開 `readonly <textarea>` 並全選作為保底）與 **「傳送到 LINE」**（使用 `https://line.me/R/share?text=...` Scheme，在手機與電腦版 LINE 皆可直接選群組轉傳）。
+  - 同時提供 **「複製文字」**（失敗時自動展開 `readonly <textarea>` 並全選作為保底）與 **「傳送到 LINE」**。`https://line.me/R/share?text=...` 只支援手機，可直接選群組轉傳；電腦按下去會開到 LINE 官網，所以改為複製同一段文字，按鈕提示「已複製，貼到 LINE」。
   - 所有對外分享按鈕產生的網址，必須確保乾淨無身分 Token。
 
 ### 4. 成團／結果頁的後續行動閉環（避開 WebView 下載陷阱）

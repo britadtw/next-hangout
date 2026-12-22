@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -254,4 +254,31 @@ test('legacy DB migration, PUBLIC_ORIGIN theme OG image, recent lookup, and admi
     assert.equal(delRes.status,200);
     assert.equal((await fetch(base+'/api/g/'+cafeId)).status,404);
   }finally{await stop();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the LINE links open on phones and copy the same message on computers',async t=>{
+  const app=readFileSync(new URL('../public/app.mjs',import.meta.url),'utf8');
+  for(const [id,message] of [['lineInvite','inviteMessage'],['lineResult','confirmedMessage']]){
+    assert.ok(app.includes("$('"+id+"').href=lineShareURL("+message+"(s))"),id);
+    assert.ok(app.includes("$('"+id+"').onclick=e=>sendToLine(e,"+message+"(state))"),id);
+  }
+  const code=[/^const phone=.+$/m,...['sendToLine','flash','copyText'].map(name=>new RegExp('^(async )?function '+name+'\\(.*?^}$','ms'))].map(part=>app.match(part)[0]).join('\n');
+  t.mock.timers.enable({apis:['setTimeout']});
+  const press=async(userAgent,maxTouchPoints,{times=1,blocked=false}={})=>{
+    const copied=[],notes=[],link={textContent:'傳送到 LINE ↗',dataset:{}},manual={hidden:true,focus(){},select(){}};
+    const clipboard={writeText:async text=>{if(blocked)throw Error('blocked');copied.push(text);}};
+    const send=new Function('navigator','$','notify',code+'\nreturn sendToLine;')({userAgent,maxTouchPoints,clipboard},()=>manual,text=>notes.push(text));
+    let stopped=0;
+    for(let i=0;i<times;i++) await send({currentTarget:link,preventDefault:()=>stopped++},'邀請');
+    const shown=link.textContent;
+    t.mock.timers.tick(2200);
+    return {stopped,copied,shown,after:link.textContent,manual:manual.hidden?'':manual.value,note:notes.at(-1)};
+  };
+  const mac='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
+  const label='傳送到 LINE ↗',untouched={stopped:0,copied:[],shown:label,after:label,manual:'',note:undefined};
+  assert.deepEqual(await press('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)',5),untouched);
+  assert.deepEqual(await press('Mozilla/5.0 (Linux; Android 10; K)',5),untouched);
+  assert.deepEqual(await press(mac,5),untouched,'an iPad calls itself a Macintosh');
+  assert.deepEqual(await press(mac,0,{times:2}),{stopped:2,copied:['邀請','邀請'],shown:'已複製，貼到 LINE',after:label,manual:'',note:'已複製，可以貼到 LINE 群組了'});
+  assert.deepEqual(await press('Mozilla/5.0 (Windows NT 10.0; Win64; x64)',10,{blocked:true}),{stopped:1,copied:[],shown:label,after:label,manual:'邀請',note:'已選取文字，請按 Ctrl+C（Mac 按 ⌘C）複製後貼到群組'});
 });
