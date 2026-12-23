@@ -42,6 +42,7 @@ function formatNote(text){
 }
 
 let state, layout, pending=false, timer, clockOffset=0, dirtyPicks=null, justConfirmed=false, hostFormDirty=false;
+let hostPick=null; // 發起人在定案選單選過的時段；還沒選就跟著目前最多人的時段
 const now = () => Date.now() + clockOffset;
 
 function notify(text) {
@@ -296,13 +297,18 @@ async function copyText(text, okMsg='已複製，可以貼到 LINE 群組了') {
   }
 }
 
-function hostDecisionForms(s) {
+function confirmChoices(s) {
   const cur=now();
-  const future=s.slots.map((slot,i)=>({slot,i})).filter(({slot})=>slot.time>cur);
-  if(!future.length) return '<p class="hint">所有候選時段皆已過去。</p>';
-  const best=[...future].sort((a,b)=>b.slot.names.length-a.slot.names.length)[0].i;
-  const options=future.map(({slot,i})=>'<option value="'+i+'"'+(i===best?' selected':'')+'>'+date.format(slot.time)+'（'+slot.names.length+' 人可到）</option>').join('');
-  return '<form id="confirm" class="stack-form"><label class="field">以現有人數定案<select name="slot">'+options+'</select></label><button class="sub">就約這天</button></form><form id="extend" class="stack-form"><label class="field">調整回覆期限至<input type="datetime-local" name="deadline" value="'+toInput(s.deadline)+'" required></label><button class="sub">更新期限</button></form>';
+  const choices=s.slots.map((slot,i)=>({i,size:slot.names.length,open:slot.time>cur,label:date.format(slot.time)+'（'+slot.names.length+' 人可到）'})).filter(c=>c.open);
+  if(!choices.some(c=>c.i===hostPick)) hostPick=null;
+  const picked=hostPick ?? [...choices].sort((a,b)=>b.size-a.size)[0]?.i;
+  return {choices,picked};
+}
+function hostDecisionForms(s) {
+  const {choices,picked}=confirmChoices(s);
+  if(!choices.length) return '<p class="hint">所有候選時段皆已過去。</p>';
+  const options=choices.map(({i,label})=>'<option value="'+i+'"'+(i===picked?' selected':'')+'>'+label+'</option>').join('');
+  return '<form id="confirm" class="stack-form"><label class="field">以現有人數定案<select name="slot" id="confirmSlot">'+options+'</select></label><button class="sub">就約這天</button></form><form id="extend" class="stack-form"><label class="field">調整回覆期限至<input type="datetime-local" name="deadline" value="'+toInput(s.deadline)+'" required></label><button class="sub">更新期限</button></form>';
 }
 
 function hostPanelHTML(s, hostDraft=null) {
@@ -400,6 +406,10 @@ function layoutFor(s, draft={}) {
       });
     };
   }
+  if($('confirmSlot')) {
+    // 點開選單就算選過，之後有人回覆也不會在發起人眼前換掉日期
+    $('confirmSlot').onfocus=$('confirmSlot').onchange=()=>{hostPick=Number($('confirmSlot').value);};
+  }
   for(const action of ['confirm','extend']){
     if($(action)) $(action).onsubmit=e=>{
       e.preventDefault();const data=Object.fromEntries(new FormData(e.target));if(action==='confirm') data.slot=Number(data.slot);mutate(action,data);
@@ -457,6 +467,14 @@ function render(s) {
       badge.className=gap===1?'almost':'';
     }
   });
+  if($('confirmSlot')) {
+    const {choices,picked}=confirmChoices(s);
+    for(const option of $('confirmSlot').options) {
+      const label=choices.find(c=>String(c.i)===option.value)?.label;
+      if(label && option.textContent!==label) option.textContent=label;
+    }
+    $('confirmSlot').value=String(picked);
+  }
   if($('unavailable')){
     const list=s.unavailable||[];
     $('unavailable').hidden=!list.length;
