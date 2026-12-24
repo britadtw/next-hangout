@@ -73,7 +73,7 @@ const files = {
   '/indexnow.txt':'indexnow.txt'
 };
 // Indexable pages and the day their copy last changed. Update the date when the text changes.
-const pages = {'/':'2026-12-22','/guide':'2026-12-22'};
+const pages = {'/':'2026-12-24','/guide':'2026-12-24'};
 const adminFiles = {'/admin':'admin.html','/admin.mjs':'admin.mjs'};
 const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',jpg:'image/jpeg',png:'image/png',ico:'image/x-icon',txt:'text/plain; charset=utf-8'};
 function loadAsset(name){
