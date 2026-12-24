@@ -2,7 +2,7 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-COPY package.json server.mjs gathering.mjs ./
+COPY package.json server.mjs gathering.mjs limits.mjs ./
 COPY public ./public
 
 RUN mkdir -p /app/data \

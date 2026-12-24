@@ -5,11 +5,11 @@ const fmtTime = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'nu
 const fmtSlot = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 
 const THEME_IMG = {
-  food:'/hotpot.jpg',
-  cafe:'/cafe.jpg',
-  drinks:'/drinks.jpg',
-  games:'/games.jpg',
-  outdoors:'/outdoors.jpg'
+  food:'/hotpot-s.webp',
+  cafe:'/cafe-s.webp',
+  drinks:'/drinks-s.webp',
+  games:'/games-s.webp',
+  outdoors:'/outdoors-s.webp'
 };
 const STATUS_LABEL = {
   all:'全部',
@@ -264,7 +264,7 @@ async function loadList(){
       return `<article class="admin-item">
         <div class="admin-item-top">
           <div class="admin-item-title">
-            <img src="${THEME_IMG[item.theme]||'/hotpot.jpg'}" alt="" width="42" height="42">
+            <img src="${THEME_IMG[item.theme]||'/hotpot-s.webp'}" alt="" width="42" height="42">
             <div>
               <h3>${esc(item.title)} ${statusPill(item.status)}</h3>
               <div class="admin-meta">

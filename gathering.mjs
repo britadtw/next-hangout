@@ -16,9 +16,15 @@ export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), {status});
 }
 
+// 看不見的字元：控制字元、零寬字元、改變文字方向的符號，以及長得像空白的字。
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Z}\u115f\u1160\u2800\u3164\uffa0]/gu;
+const sameName = (a, b) => a.replace(HIDDEN, '') === b.replace(HIDDEN, '');
+const MAX_MEMBERS = 200;
+
 function field(value, limit, required = true) {
   requireThat(typeof value === 'string', '請檢查欄位格式');
-  const text = value.trim();
+  const text = value.replace(/[\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  requireThat(!text || text.replace(HIDDEN, '').replace(/\p{M}/gu, ''), '請輸入看得見的文字');
   requireThat(text.length <= limit && (!required || text.length > 0), '請檢查必填欄位及字數');
   return text;
 }
@@ -68,8 +74,9 @@ function lock(g,index) {
 function participant(g,key,name) {
   let person = g.members.find(p => p.key === key);
   const nickname = field(name,24);
-  requireThat(!g.members.some(p=>p.key!==key && p.name===nickname), '這個暱稱已有人使用，換一個暱稱吧',409);
+  requireThat(!g.members.some(p=>p.key!==key && sameName(p.name,nickname)), '這個暱稱已有人使用，換一個暱稱吧',409);
   if (!person) {
+    requireThat(g.members.length < MAX_MEMBERS, '這一攤已經有 '+MAX_MEMBERS+' 人回覆，不能再加了',409);
     person = {key,name:nickname,picks:[],attending:false};
     g.members.push(person);
   }

@@ -5,6 +5,7 @@ import {dirname,join} from 'node:path';
 import {networkInterfaces,tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
+import {createQuota,visitorOf} from './limits.mjs';
 import {create,change,view,phase,requireThat,THEMES,inferTheme} from './gathering.mjs';
 
 const root = new URL('./',import.meta.url);
@@ -66,6 +67,7 @@ const files = {
   '/drinks.jpg':'drinks.jpg',
   '/games.jpg':'games.jpg',
   '/outdoors.jpg':'outdoors.jpg',
+  ...Object.fromEntries(Object.values(themeImages).flatMap(path=>['.webp','-s.webp'].map(end=>path.replace('.jpg',end))).map(path=>[path,path.slice(1)])),
   '/brad.jpg':'brad.jpg',
   '/og.jpg':'og.jpg',
   '/icon-192.png':'icon-192.png',
@@ -75,7 +77,7 @@ const files = {
 // Indexable pages and the day their copy last changed. Update the date when the text changes.
 const pages = {'/':'2026-12-24','/guide':'2026-12-24'};
 const adminFiles = {'/admin':'admin.html','/admin.mjs':'admin.mjs'};
-const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',jpg:'image/jpeg',png:'image/png',ico:'image/x-icon',txt:'text/plain; charset=utf-8'};
+const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',jpg:'image/jpeg',webp:'image/webp',png:'image/png',ico:'image/x-icon',txt:'text/plain; charset=utf-8'};
 function loadAsset(name){
   const buf = readFileSync(new URL('public/'+name,root));
   return {buf,type:mime[name.split('.').pop()],etag:'"'+createHash('sha1').update(buf).digest('hex').slice(0,16)+'"'};
@@ -96,6 +98,10 @@ const adminToken = (process.env.ADMIN_TOKEN||'').trim();
 const adminTokenDigest = adminToken ? createHash('sha256').update(adminToken).digest() : null;
 const adminSecret = adminToken ? createHash('sha256').update(randomBytes(32)).update(adminToken).digest() : null;
 const loginFailures = new Map();
+const allFailures = {count:0,resetAt:0}; // 換很多位址猜密碼時，全部加起來也有上限
+// 上限遠高於一般聚會，用來擋住有人灌資料。
+const createQuotaFor = createQuota(60,3600000);
+const writeQuotaFor = createQuota(600,600000);
 const subscribers = new Map();
 
 setInterval(()=>{
@@ -115,7 +121,7 @@ function resolveOrigin(req){
   return proto+'://'+host;
 }
 
-function renderInvitePage(id, origin) {
+function renderInvitePage(id, origin, creating) {
   let title = '下次就約這天｜免登入聚會約時間，人數到了自動成團';
   let desc = '免費、免登入的朋友聚會約時間工具。排 2～5 個候選時段、設定成團人數，朋友用同一條連結勾選有空的日子，第一個湊滿人的時段自動定案。';
   let imgPath = '/hotpot.jpg';
@@ -149,7 +155,9 @@ function renderInvitePage(id, origin) {
   }
   const home = !id;
   if(home) imgPath = '/og.jpg';
-  const page = home ? htmlTemplate.replace(/<!--\/?home-only-->/g,'') : htmlTemplate.replace(/<!--home-only-->[\s\S]*?<!--\/home-only-->/g,'');
+  let page = home ? htmlTemplate.replace(/<!--\/?home-only-->/g,'') : htmlTemplate.replace(/<!--home-only-->[\s\S]*?<!--\/home-only-->/g,'');
+  // app.mjs draws these two pages itself. Leaving the home page in would download its big picture for nothing.
+  if(id || creating) page = page.replace(/(<main id="main">)[\s\S]*?(<\/main>)/,(_,open,close)=>open+'<section class="inner"><p>'+(id?'正在讀取邀約…':'正在準備邀約單…')+'</p></section>'+close);
   // Invitations are private to whoever holds the link; only the home page is meant for search.
   return page
     .replaceAll('__TITLE__',()=>escHtml(title))
@@ -214,14 +222,6 @@ async function body(req, limit = 8192) {
     if(value && typeof value==='object' && !Array.isArray(value)) return value;
   } catch {}
   requireThat(false,'無法讀取表單');
-}
-
-function clientIP(req){
-  const cf = req.headers['cf-connecting-ip'];
-  if(typeof cf === 'string' && cf.trim()) return cf.trim();
-  const fwd = req.headers['x-forwarded-for'];
-  if(typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
-  return req.socket.remoteAddress || 'unknown';
 }
 
 function parseCookies(header=''){
@@ -324,17 +324,20 @@ const server=createServer(async(req,res)=>{
       }
       if(path==='/api/admin/login' && req.method==='POST'){
         requireThat(req.headers['x-admin-csrf']==='1','缺少安全驗證標頭',403);
-        const ip = clientIP(req);
+        const data = await body(req);
+        // 從這裡到記下失敗次數之間沒有等待，同時送來的請求也會一個一個算。
+        const ip = visitorOf(req);
         const now = Date.now();
+        if(allFailures.resetAt <= now) Object.assign(allFailures,{count:0,resetAt:now+600000});
         const fail = loginFailures.get(ip);
-        if(fail && fail.resetAt > now && fail.count >= 5){
+        if((fail && fail.resetAt > now && fail.count >= 5) || allFailures.count >= 100){
           requireThat(false,'登入嘗試次數過多，請 10 分鐘後再試',429);
         }
-        const data = await body(req);
         const candidate = typeof data.token === 'string' ? data.token.trim() : '';
         const candidateDigest = createHash('sha256').update(candidate).digest();
         if(!candidate || !timingSafeEqual(candidateDigest,adminTokenDigest)){
           const nextCount = (fail && fail.resetAt > now ? fail.count : 0) + 1;
+          allFailures.count++;
           loginFailures.set(ip,{count:nextCount,resetAt:now+600000});
           requireThat(false,'管理密碼錯誤',401);
         }
@@ -491,7 +494,7 @@ const server=createServer(async(req,res)=>{
 
     const inviteMatch=/^\/g\/([a-f0-9]{16})$/.exec(path);
     if(req.method==='GET' && (inviteMatch || path==='/')){
-      return send(200,mime.html,renderInvitePage(inviteMatch?.[1],resolveOrigin(req)),inviteMatch ? {'X-Robots-Tag':'noindex'} : {});
+      return send(200,mime.html,renderInvitePage(inviteMatch?.[1],resolveOrigin(req),reqUrl.searchParams.has('create')),inviteMatch ? {'X-Robots-Tag':'noindex'} : {});
     }
     if(req.method==='GET' && path==='/guide') return send(200,mime.html,guideTemplate.replaceAll('__ORIGIN__',()=>escHtml(resolveOrigin(req))));
     const textFile = req.method==='GET' ? publicText(path,resolveOrigin(req)) : null;
@@ -502,7 +505,8 @@ const server=createServer(async(req,res)=>{
         res.writeHead(304,{'ETag':asset.etag,'Cache-Control':'public, max-age=60, must-revalidate'});
         return res.end();
       }
-      return send(200,asset.type,asset.buf,{'ETag':asset.etag,'Cache-Control':'public, max-age=60, must-revalidate'});
+      const cache=asset.type.startsWith('image/') ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
+      return send(200,asset.type,asset.buf,{'ETag':asset.etag,'Cache-Control':cache});
     }
     if(req.method==='GET' && !path.startsWith('/api/')) return send(404,mime.html,notFound);
     if(path==='/api/recent' && req.method==='POST'){
@@ -566,6 +570,7 @@ const server=createServer(async(req,res)=>{
     if(write) requireThat(key,'無法辨認這台裝置',401);
     const data=write?await body(req):{};
     const now=Date.now();
+    if(write) requireThat(writeQuotaFor(visitorOf(req),1,now),'這個網路送出太多次了，請十分鐘後再試',429);
     let result;
     db.exec('BEGIN '+(write?'IMMEDIATE':'DEFERRED'));
     try {
@@ -573,6 +578,7 @@ const server=createServer(async(req,res)=>{
         const existing=byCreation.get(key);
         if(existing) result=existing;
         else {
+          requireThat(createQuotaFor(visitorOf(req),1,now),'這個網路一小時內開了太多攤，請晚點再試',429);
           const fresh=randomBytes(8).toString('hex');
           insert.run(fresh,key,JSON.stringify(create(data,key,now)),now,now);
           result={id:fresh};

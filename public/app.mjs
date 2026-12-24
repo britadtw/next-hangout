@@ -10,11 +10,11 @@ const fromInput = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? Date.parse(v 
 const calUTC = ms => new Date(ms).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
 
 const THEME_META = [
-  {id:'food',label:'聚餐美食',img:'/hotpot.jpg'},
-  {id:'cafe',label:'咖啡甜點',img:'/cafe.jpg'},
-  {id:'drinks',label:'小酌乾杯',img:'/drinks.jpg'},
-  {id:'games',label:'桌遊娛樂',img:'/games.jpg'},
-  {id:'outdoors',label:'運動戶外',img:'/outdoors.jpg'}
+  {id:'food',label:'聚餐美食',img:'/hotpot'},
+  {id:'cafe',label:'咖啡甜點',img:'/cafe'},
+  {id:'drinks',label:'小酌乾杯',img:'/drinks'},
+  {id:'games',label:'桌遊娛樂',img:'/games'},
+  {id:'outdoors',label:'運動戶外',img:'/outdoors'}
 ];
 const THEME_RULES = [
   ['drinks',/酒|小酌|乾杯|居酒屋|酒吧|bar|熱炒|串燒|微醺|暢飲|ktv|唱歌/i],
@@ -27,12 +27,14 @@ function inferTheme(title='',place=''){
   for(const [tid,re] of THEME_RULES) if(re.test(text)) return tid;
   return 'food';
 }
-function themeImg(tid){
-  return THEME_META.find(t=>t.id===tid)?.img || '/hotpot.jpg';
+// 圖片有兩種大小：小圖 240px 給縮圖用，大圖給定案單。連結預覽用的 JPG 由伺服器指定。
+function themeImg(tid,small=true){
+  const img=THEME_META.find(t=>t.id===tid)?.img || '/hotpot';
+  return img+(small ? '-s.webp' : '.webp');
 }
 function themePickerHTML(selected='food'){
   return '<div class="theme-grid" role="radiogroup" aria-label="預覽卡片插畫">'+THEME_META.map(t=>
-    '<label class="theme-opt"><input type="radio" name="theme" value="'+t.id+'"'+(t.id===selected?' checked':'')+'><img src="'+t.img+'" alt="" width="120" height="120"><span>'+t.label+'</span></label>'
+    '<label class="theme-opt"><input type="radio" name="theme" value="'+t.id+'"'+(t.id===selected?' checked':'')+'><img src="'+themeImg(t.id)+'" alt="" width="120" height="120"><span>'+t.label+'</span></label>'
   ).join('')+'</div>';
 }
 function formatNote(text){
@@ -109,12 +111,20 @@ function deviceKey() {
   if(!key){key=newKey();localStorage.setItem(name,key);}
   return key;
 }
+// 重送是安全的：開攤和回覆都認這台裝置的鑰匙，不會多出一筆。
 async function request(path,data,key) {
-  const res=await fetch('/api/g'+path,{method:data?'POST':'GET',
-    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:data?JSON.stringify(data):undefined});
-  const value=await res.json();
-  if(!res.ok) throw Object.assign(new Error(value.error),{status:res.status});
-  return value;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),12000);
+  try {
+    const res=await fetch('/api/g'+path,{method:data?'POST':'GET',signal:controller.signal,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:data?JSON.stringify(data):undefined});
+    const value=await res.json().catch(()=>null);
+    if(!res.ok) throw Object.assign(new Error(value?.error||'伺服器暫時沒有回應，請再試一次。'),{status:res.status});
+    if(!value) throw new Error();
+    return value;
+  } catch(err) {
+    throw err.status ? err : new Error('連線不穩，請再試一次。'); // 瀏覽器自己的錯誤訊息是英文
+  } finally {clearTimeout(timeout);}
 }
 function facesHTML(names) {
   if(!names.length) return '';
@@ -333,13 +343,12 @@ function hostPanelHTML(s, hostDraft=null) {
 
 function layoutFor(s, draft={}) {
   const cur=now();
-  const nameVal = s.me?.name || draft.name || savedName();
+  const nameVal = s.me?.name || savedName();
   document.title = s.title + ' · 下次就約這天';
-  const coverSrc = themeImg(s.theme);
   const noteBlock = s.note ? '<div class="note-box">'+formatNote(s.note)+'</div>' : '';
   const head = s.status==='confirmed'
     ? '<p class="kicker">'+esc(s.host)+' 發起的聚會</p><h1>'+esc(s.title)+'</h1><p class="subhead">'+esc(s.place || '地點待定')+'　／　'+s.quorum+' 人成團</p>'
-    : '<div class="invite-banner"><img class="invite-thumb" src="'+coverSrc+'" alt="" width="64" height="64"><div><p class="kicker" style="margin:0">'+esc(s.host)+' 發起的聚會</p></div></div><h1>'+esc(s.title)+'</h1><p class="subhead">'+esc(s.place || '地點待定')+'　／　'+s.quorum+' 人成團</p>'+noteBlock;
+    : '<div class="invite-banner"><img class="invite-thumb" src="'+themeImg(s.theme)+'" alt="" width="64" height="64"><div><p class="kicker" style="margin:0">'+esc(s.host)+' 發起的聚會</p></div></div><h1>'+esc(s.title)+'</h1><p class="subhead">'+esc(s.place || '地點待定')+'　／　'+s.quorum+' 人成團</p>'+noteBlock;
   let middle='';
   if(s.status==='open'){
     middle='<form id="vote" class="box"><div class="box-head"><h2>哪些時間你能到？</h2><span class="live-dot">即時同步</span></div><p class="hint">可複選・台灣時間・同時達標依序定案</p><div id="slots"></div><p id="unavailable" class="hint unavailable" hidden></p><label class="field">你的暱稱<input name="name" maxlength="24" value="'+esc(nameVal)+'" required placeholder="群組認得出的名字"></label><p class="hint">送出後，任一時段湊齊 '+s.quorum+' 人即刻成團！成團前可隨時修改；全不勾選代表這幾個時間都無法配合。</p><button class="solid">'+(s.me?'更新我的回覆':'確認我能到的時段')+'</button></form><p class="hint">回覆截止於 '+date.format(s.deadline)+'</p><div class="box share-box"><h3>丟進群組揪人</h3><div class="bar"><button type="button" class="solid" id="shareCopy">複製群組邀請文案</button><a class="line-btn" id="lineInvite" target="_blank" rel="noopener" href="'+esc(lineShareURL(inviteMessage(s)))+'">傳送到 LINE ↗</a><button type="button" class="sub" id="link">僅複製網址</button></div></div>';
@@ -347,7 +356,7 @@ function layoutFor(s, draft={}) {
     const stampClass = justConfirmed ? 'done pop' : 'done';
     justConfirmed = false;
     const nextParams = new URLSearchParams({create:'',title:s.title,place:s.place,theme:s.theme||'food'});
-    middle='<div class="ticket-card"><div class="ticket-head"><span>聚會定案單</span><span>'+s.quorum+' 人門檻達成</span></div><img class="ticket-cover" src="'+coverSrc+'" alt="" width="820" height="330"><div class="ticket-inner"><span class="'+stampClass+'">約好了</span><h2>'+date.format(s.slots[s.winner].time)+'</h2><p class="ticket-place">📍 '+esc(s.place||'地點待定')+'</p>'+noteBlock+'<div id="attendees-faces" class="ticket-faces"></div><p id="attendees" class="guestlist"></p><div class="bar"><button type="button" id="resultCopy" class="solid">複製群組公告</button><a class="line-btn" id="lineResult" target="_blank" rel="noopener" href="'+esc(lineShareURL(confirmedMessage(s)))+'">傳送到 LINE ↗</a></div><div class="bar cal-bar"><a class="sub" id="gcal" target="_blank" rel="noopener" href="'+esc(googleCalendarURL(s))+'">＋ Google 行事曆</a><button type="button" class="sub" id="icsBtn">下載 .ics</button><a class="quiet" href="/?'+esc(nextParams.toString())+'">換我約下一攤 ↗</a></div></div></div>';
+    middle='<div class="ticket-card"><div class="ticket-head"><span>聚會定案單</span><span>'+s.quorum+' 人門檻達成</span></div><img class="ticket-cover" src="'+themeImg(s.theme,false)+'" alt="" width="820" height="330"><div class="ticket-inner"><span class="'+stampClass+'">約好了</span><h2>'+date.format(s.slots[s.winner].time)+'</h2><p class="ticket-place">📍 '+esc(s.place||'地點待定')+'</p>'+noteBlock+'<div id="attendees-faces" class="ticket-faces"></div><p id="attendees" class="guestlist"></p><div class="bar"><button type="button" id="resultCopy" class="solid">複製群組公告</button><a class="line-btn" id="lineResult" target="_blank" rel="noopener" href="'+esc(lineShareURL(confirmedMessage(s)))+'">傳送到 LINE ↗</a></div><div class="bar cal-bar"><a class="sub" id="gcal" target="_blank" rel="noopener" href="'+esc(googleCalendarURL(s))+'">＋ Google 行事曆</a><button type="button" class="sub" id="icsBtn">下載 .ics</button><a class="quiet" href="/?'+esc(nextParams.toString())+'">換我約下一攤 ↗</a></div></div></div>';
     if(s.slots[s.winner].time>cur && !s.isHost){
       middle+='<form id="attend" class="box">'+(s.me?'':'<label class="field">你的暱稱<input name="name" maxlength="24" value="'+esc(nameVal)+'" required placeholder="輸入暱稱直接加一"></label>')+'<button class="sub">'+(s.me?.attending?'取消我的出席':'我也要去 ＋1')+'</button></form>';
     }
@@ -359,6 +368,8 @@ function layoutFor(s, draft={}) {
 
   main.innerHTML='<section class="inner">'+head+middle+hostPanelHTML(s,draft.host)+'<textarea id="manual" aria-label="可複製的分享內容" hidden readonly></textarea></section>';
 
+  const nameInput = document.querySelector(NAME_INPUT);
+  if(nameInput && draft.name) nameInput.value=draft.name;
   if($('link')) $('link').onclick=()=>copyText(inviteURL(),'已複製邀請連結');
   if($('shareCopy')) $('shareCopy').onclick=()=>copyText(inviteMessage(state));
   if($('lineInvite')) $('lineInvite').onclick=e=>sendToLine(e,inviteMessage(state));
@@ -397,7 +408,6 @@ function layoutFor(s, draft={}) {
     $('updateInfo').onsubmit=async e=>{
       e.preventDefault();
       const fd = new FormData(e.target);
-      hostFormDirty = false;
       await mutate('update',{
         title:fd.get('title'),
         place:fd.get('place'),
@@ -418,8 +428,11 @@ function layoutFor(s, draft={}) {
   if($('close')) $('close').onclick=()=>{if(window.confirm('確定要結束／取消這一攤嗎？'))mutate('close',{});};
 }
 
+const NAME_INPUT = '#vote input[name="name"], #attend input[name="name"]';
 function captureDraft(){
-  const draft = {name:document.querySelector('#vote input[name="name"], #attend input[name="name"]')?.value || '', host:null};
+  const nameInput = document.querySelector(NAME_INPUT);
+  // 只留正在改的暱稱；沒動過的跟著伺服器更新。
+  const draft = {name:nameInput && nameInput.value!==nameInput.defaultValue ? nameInput.value : '', host:null};
   const infoForm = $('updateInfo');
   const panel = document.querySelector('details.host-panel');
   if(infoForm && hostFormDirty){
@@ -503,7 +516,12 @@ async function refresh(){
       if(err.status===404){
         removeRecent(id);
         main.innerHTML='<section class="inner"><h1>找不到這一攤</h1><p>請確認朋友傳來的邀請連結是否完整，或這場聚會已被移除。</p><a class="primary" href="/">回首頁</a></section>';
-      } else notify(err.message);
+      } else if(state) notify(err.message);
+      else {
+        main.innerHTML='<section class="inner"><h1>還沒讀到這一攤</h1><p>'+esc(err.message)+'</p><button type="button" class="primary" id="retry">重新讀取</button></section>';
+        $('retry').onclick=refresh;
+        setTimeout(()=>{if(!state)refresh();},5000);
+      }
     }}
 }
 async function mutate(action,data) {
@@ -514,6 +532,7 @@ async function mutate(action,data) {
   try {
     const next=await request('/'+id+'/'+action,data,deviceKey());
     dirtyPicks=null;
+    if(action==='update') hostFormDirty=false; // 沒存成功時，填到一半的內容要留著
     touchRecent(id);
     if(prevStatus!=='confirmed' && next.status==='confirmed'){
       justConfirmed=true;
@@ -598,6 +617,9 @@ if(id){
   if(window.EventSource){
     es=new EventSource('/api/g/'+id+'/events');
     es.onmessage=()=>refresh();
+    // 斷線期間的更新不會補送，重新連上時自己讀一次。
+    let opened=false;
+    es.onopen=()=>{if(opened)refresh();opened=true;};
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   setInterval(()=>{if(!document.hidden && (!es || es.readyState!==1))refresh();},10000);
