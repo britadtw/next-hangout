@@ -26,6 +26,7 @@ jobs:
           node --check gathering.mjs
           node --check public/app.mjs
           node --check public/admin.mjs
+          node --check public/home-ad.js
 
       - name: Test
         run: npm test
@@ -51,8 +52,10 @@ jobs:
           app_port: '3226'
           # nginx 透過 main_network 連 next-hangout:3226
           network: main_network
+          # AD_SLOT 是 AdSense 廣告單元的編號（不是機密）。留空就整站都沒有廣告程式碼。
           env: |
             PUBLIC_ORIGIN=https://next-hangout.britad.com
+            AD_SLOT=1518115589
           secret_env: |
             ADMIN_TOKEN=${{ secrets.ADMIN_TOKEN }}
           volumes: |

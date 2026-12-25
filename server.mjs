@@ -62,6 +62,7 @@ const files = {
   '/':'index.html',
   '/style.css':'style.css',
   '/app.mjs':'app.mjs',
+  '/home-ad.js':'home-ad.js',
   '/hotpot.jpg':'hotpot.jpg',
   '/cafe.jpg':'cafe.jpg',
   '/drinks.jpg':'drinks.jpg',
@@ -75,9 +76,9 @@ const files = {
   '/indexnow.txt':'indexnow.txt'
 };
 // Indexable pages and the day their copy last changed. Update the date when the text changes.
-const pages = {'/':'2026-12-24','/guide':'2026-12-24'};
+const pages = {'/':'2026-12-24','/guide':'2026-12-25'};
 const adminFiles = {'/admin':'admin.html','/admin.mjs':'admin.mjs'};
-const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',jpg:'image/jpeg',webp:'image/webp',png:'image/png',ico:'image/x-icon',txt:'text/plain; charset=utf-8'};
+const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',js:'text/javascript; charset=utf-8',jpg:'image/jpeg',webp:'image/webp',png:'image/png',ico:'image/x-icon',txt:'text/plain; charset=utf-8'};
 function loadAsset(name){
   const buf = readFileSync(new URL('public/'+name,root));
   return {buf,type:mime[name.split('.').pop()],etag:'"'+createHash('sha1').update(buf).digest('hex').slice(0,16)+'"'};
@@ -87,6 +88,10 @@ const htmlTemplate = assets.get('index.html').buf.toString('utf8');
 // The guide reuses the home page's anonymous counter and its notice, so there is one copy to maintain.
 const guideTemplate = readFileSync(new URL('public/guide.html',root),'utf8')
   .replace('__STATS__',()=>/<!-- brad-stats -->[\s\S]*<!-- end-stats -->/.exec(htmlTemplate)[0]);
+// One AdSense unit, on the public guide only. Without a unit number no ad markup is sent at all.
+const adSlot = /^\d{6,}$/.test(process.env.AD_SLOT||'') ? process.env.AD_SLOT : '';
+const guideWithAd = guideTemplate.replace(/<!--\/?ad-->/g,'').replace('__SLOT__',adSlot);
+const guidePlain = guideTemplate.replace(/<!--ad-->[\s\S]*?<!--\/ad-->/g,'');
 const notFound = '<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>找不到這個頁面｜下次就約這天</title><link rel="stylesheet" href="/style.css"><main class="guide"><h1>找不到這個頁面</h1><p>連結可能打錯了。</p><p><a class="primary" href="/">回首頁</a></p></main></html>';
 const twDate = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const escHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -496,7 +501,8 @@ const server=createServer(async(req,res)=>{
     if(req.method==='GET' && (inviteMatch || path==='/')){
       return send(200,mime.html,renderInvitePage(inviteMatch?.[1],resolveOrigin(req),reqUrl.searchParams.has('create')),inviteMatch ? {'X-Robots-Tag':'noindex'} : {});
     }
-    if(req.method==='GET' && path==='/guide') return send(200,mime.html,guideTemplate.replaceAll('__ORIGIN__',()=>escHtml(resolveOrigin(req))));
+    // Any query string means the plain page, so ads only ever appear on the one canonical address.
+    if(req.method==='GET' && path==='/guide') return send(200,mime.html,(adSlot && req.url==='/guide' ? guideWithAd : guidePlain).replaceAll('__ORIGIN__',()=>escHtml(resolveOrigin(req))));
     const textFile = req.method==='GET' ? publicText(path,resolveOrigin(req)) : null;
     if(textFile) return send(200,textFile[0],textFile[1],{'Cache-Control':'public, max-age=3600'});
     if(req.method==='GET' && Object.hasOwn(files,path)){

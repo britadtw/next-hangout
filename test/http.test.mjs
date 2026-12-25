@@ -282,3 +282,33 @@ test('the LINE links open on phones and copy the same message on computers',asyn
   assert.deepEqual(await press(mac,0,{times:2}),{stopped:2,copied:['邀請','邀請'],shown:'已複製，貼到 LINE',after:label,manual:'',note:'已複製，可以貼到 LINE 群組了'});
   assert.deepEqual(await press('Mozilla/5.0 (Windows NT 10.0; Win64; x64)',10,{blocked:true}),{stopped:1,copied:[],shown:label,after:label,manual:'邀請',note:'已選取文字，請按 Ctrl+C（Mac 按 ⌘C）複製後貼到群組'});
 });
+
+test('one ad on the canonical guide address and nowhere else',async()=>{
+  const adCode=/home-ad|adsbygoogle|googlesyndication|data-ad-|ca-pub-|關閉個人化廣告/;
+  const dir=mkdtempSync(join(tmpdir(),'hangout-ad-'));
+  async function run(slot,work){
+    const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env:{...process.env,MEET_DB:join(dir,'test.db'),PORT:'0',HOST:'127.0.0.1',PUBLIC_ORIGIN:'https://hangout.example.tw',ADMIN_TOKEN:'super-secret-token',AD_SLOT:slot},stdio:['ignore','pipe','inherit']});
+    try{
+      const [line]=await Promise.race([once(createInterface({input:proc.stdout}),'line'),once(proc,'exit').then(()=>{throw Error('server exited');})]);
+      const base=line.split(' ')[1].replace('localhost','127.0.0.1');
+      await work(async path=>(await fetch(base+path)).text(),base);
+    } finally { if(proc.exitCode===null){const stopped=once(proc,'exit');proc.kill();await stopped;} }
+  }
+  try{
+    await run('1234567890',async(read,base)=>{
+      const html=await read('/guide');
+      assert.equal(html.match(/<ins class="adsbygoogle"/g).length,1);
+      assert.ok(html.includes('data-ad-client="ca-pub-4436419368682749" data-ad-slot="1234567890"'));
+      assert.ok(html.includes('<aside class="home-ad" data-at="https://hangout.example.tw/guide" hidden><small>廣告</small>'));
+      assert.ok(html.indexOf('可以直接貼的邀約訊息')<html.indexOf('<aside class="home-ad"') && html.indexOf('<aside class="home-ad"')<html.indexOf('<h2>常見問題'));
+      assert.ok(html.includes('policies.google.com/technologies/partner-sites') && html.includes('myadcenter.google.com'));
+      assert.doesNotMatch(html,/__[A-Z]+__|<!--\/?ad-->/);
+      assert.equal((await fetch(base+'/home-ad.js')).headers.get('content-type'),'text/javascript; charset=utf-8');
+      const host=randomBytes(16).toString('hex'),year=new Date().getUTCFullYear()+1;
+      const made=await (await fetch(base+'/api/g',{method:'POST',headers:{Authorization:'Bearer '+host},body:JSON.stringify({title:'火鍋',place:'公館',name:'Brad',quorum:2,slots:[year+'-05-01T18:00',year+'-05-02T18:00']})})).json();
+      assert.ok(made.id);
+      for(const path of ['/guide?a=1','/','/?create','/g/'+made.id,'/admin','/nope']) assert.doesNotMatch(await read(path),adCode,path);
+    });
+    for(const slot of ['','12"><script>']) await run(slot,async read=>assert.doesNotMatch(await read('/guide'),adCode));
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

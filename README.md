@@ -30,6 +30,10 @@ npm start
 - SQLite 開啟 `secure_delete`，刪除或改寫的舊內容會在資料庫檔內以零覆寫。服務啟動時、管理者刪除與批次清理後，以及邀約每次有回覆或修改之後，伺服器執行 `wal_checkpoint(TRUNCATE)` 清空 WAL，舊版本不會留在 `-wal` 檔。`test/erasure.test.mjs` 在伺服器執行中直接搜尋資料庫檔案的位元組來驗證。
 - 刪除不會回溯已下載的 `/admin` 快照備份，以及家用主機每晚的加密備份（最多保留約五週）。
 
+## 廣告
+
+依[共同原則的廣告一節](PROJECT-PRINCIPLES.md#廣告)。只在 `/guide` 的邀約訊息範本之後放一則，由 `public/home-ad.js` 在捲到附近時載入。首頁、邀約頁、後台、帶參數的網址和 404 頁都沒有。
+
 ## 開發與環境變數
 
 ```sh
@@ -42,6 +46,7 @@ npm test
 
 - `MEET_DB`、`HOST`、`PORT`：調整 SQLite 路徑及監聽設定。
 - `PUBLIC_ORIGIN`：固定對外完整網域（例如 `https://next-hangout.britad.com`），供動態 `og:image` 產生穩定絕對網址。
+- `AD_SLOT`：AdSense 廣告單元編號，不是機密。留空就整站沒有廣告程式碼。
 - `ADMIN_TOKEN`：啟用 `/admin` 管理後台的登入密碼（未設定時 `/admin` 與 `/api/admin/*` 預設關閉）；支援營運數據總覽、聚會搜尋篩選、單筆／批次清理舊資料與 SQLite 線上快照備份。
 
 開發這類透過通訊軟體分享的工具程式時，請參考 [AGENTS.md](./AGENTS.md) 中的「台灣 LINE 群組與手機小工具開發守則」。
